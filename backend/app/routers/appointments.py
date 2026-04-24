@@ -243,6 +243,13 @@ def verify_qr_code(
             detail="该预约的接种点已无效"
         )
     
+    now = datetime.now().time()
+    if now < time_slot.start_time:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"该预约时间段为 {time_slot.start_time} - {time_slot.end_time}，尚未到核销时间"
+        )
+    
     return appointment
 
 @router.post("/complete", response_model=VaccinationRecordResponse)
@@ -274,8 +281,25 @@ def complete_vaccination(
         )
     
     vaccine = db.query(Vaccine).filter(Vaccine.id == appointment.vaccine_id).first()
-    if vaccine:
-        vaccine.used_stock += 1
+    if not vaccine:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="该预约的疫苗信息不存在"
+        )
+    
+    if not vaccine.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"该疫苗({vaccine.name})已被禁用，无法完成接种"
+        )
+    
+    if vaccine.total_stock - vaccine.used_stock <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"该疫苗({vaccine.name})库存不足"
+        )
+    
+    vaccine.used_stock += 1
     
     appointment.status = AppointmentStatus.COMPLETED
     

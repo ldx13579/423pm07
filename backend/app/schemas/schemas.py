@@ -54,6 +54,7 @@ class ArchiveBase(BaseModel):
     relation: str = "本人"
     address: Optional[str] = None
     is_primary: bool = True
+    is_active: bool = True
 
 class ArchiveCreate(ArchiveBase):
     pass
@@ -67,6 +68,7 @@ class ArchiveUpdate(BaseModel):
     relation: Optional[str] = None
     address: Optional[str] = None
     is_primary: Optional[bool] = None
+    is_active: Optional[bool] = None
 
 class ArchiveResponse(ArchiveBase):
     id: int
@@ -242,3 +244,16 @@ class VaccineStatistics(BaseModel):
     total_stock: int = 0
     used_stock: int = 0
     remaining_stock: int = 0
+
+from typing import Generic, TypeVar
+
+T = TypeVar('T')
+
+class PaginatedResponse(BaseModel, Generic[T]):
+    total: int
+    skip: int
+    limit: int
+    data: List[T]
+
+    class Config:
+        from_attributes = True

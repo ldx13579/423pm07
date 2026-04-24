@@ -52,7 +52,10 @@ def get_user_archives(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    archives = db.query(Archive).filter(Archive.creator_id == current_user.id).all()
+    archives = db.query(Archive).filter(
+        Archive.creator_id == current_user.id,
+        Archive.is_active == True
+    ).all()
     return archives
 
 @router.get("/{archive_id}", response_model=ArchiveResponse)
@@ -63,6 +66,12 @@ def get_archive(
 ):
     archive = db.query(Archive).filter(Archive.id == archive_id).first()
     if not archive:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="档案不存在"
+        )
+    
+    if not archive.is_active:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="档案不存在"
@@ -149,7 +158,7 @@ def delete_archive(
             detail="权限不足"
         )
     
-    db.delete(archive)
+    archive.is_active = False
     db.commit()
     
     return None

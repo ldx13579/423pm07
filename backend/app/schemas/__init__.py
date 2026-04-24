@@ -33,7 +33,8 @@ from app.schemas.schemas import (
     VerifyQRCode,
     AppointmentStatistics,
     PointStatistics,
-    VaccineStatistics
+    VaccineStatistics,
+    PaginatedResponse
 )
 
 __all__ = [
@@ -71,5 +72,6 @@ __all__ = [
     "VerifyQRCode",
     "AppointmentStatistics",
     "PointStatistics",
-    "VaccineStatistics"
+    "VaccineStatistics",
+    "PaginatedResponse"
 ]

@@ -36,11 +36,23 @@ def create_appointment(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    if not current_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="您的账户已被禁用"
+        )
+    
     archive = db.query(Archive).filter(Archive.id == appointment_data.archive_id).first()
     if not archive:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="接种档案不存在"
+        )
+    
+    if not archive.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="该接种档案已被禁用"
         )
     
     if archive.creator_id != current_user.id:
@@ -208,6 +220,27 @@ def verify_qr_code(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"预约状态异常: {appointment.status.value}"
+        )
+    
+    today = date.today()
+    if appointment.appointment_date != today:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"该预约的接种日期为 {appointment.appointment_date}，不是今天"
+        )
+    
+    time_slot = db.query(TimeSlot).filter(TimeSlot.id == appointment.time_slot_id).first()
+    if not time_slot or not time_slot.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="该预约的时间段已无效"
+        )
+    
+    point = db.query(VaccinationPoint).filter(VaccinationPoint.id == appointment.point_id).first()
+    if not point or not point.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="该预约的接种点已无效"
         )
     
     return appointment

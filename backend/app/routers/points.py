@@ -11,7 +11,8 @@ from app.schemas import (
     VaccinationPointUpdate,
     TimeSlotCreate,
     TimeSlotResponse,
-    TimeSlotDetailResponse
+    TimeSlotDetailResponse,
+    PaginatedResponse
 )
 from app.utils.security import get_current_user, require_admin, require_staff_or_admin
 
@@ -30,7 +31,7 @@ def create_point(
     
     return new_point
 
-@router.get("/", response_model=List[VaccinationPointResponse])
+@router.get("/", response_model=PaginatedResponse[VaccinationPointResponse])
 def get_points(
     skip: int = 0,
     limit: int = 100,
@@ -43,8 +44,15 @@ def get_points(
     if is_active is not None:
         query = query.filter(VaccinationPoint.is_active == is_active)
     
+    total = query.count()
     points = query.offset(skip).limit(limit).all()
-    return points
+    
+    return PaginatedResponse(
+        total=total,
+        skip=skip,
+        limit=limit,
+        data=points
+    )
 
 @router.get("/{point_id}", response_model=VaccinationPointResponse)
 def get_point(
@@ -98,6 +106,15 @@ def deactivate_point(
         )
     
     point.is_active = False
+    
+    db.query(TimeSlot).filter(
+        TimeSlot.point_id == point_id,
+        TimeSlot.is_active == True
+    ).update(
+        {"is_active": False},
+        synchronize_session="fetch"
+    )
+    
     db.commit()
     
     return None

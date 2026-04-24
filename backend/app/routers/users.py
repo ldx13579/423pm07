@@ -1,23 +1,32 @@
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from app.database import get_db
 from app.models import User, UserRole
-from app.schemas import UserResponse, UserUpdate
+from app.schemas import UserResponse, UserUpdate, PaginatedResponse
 from app.utils.security import get_current_user, require_admin
 
 router = APIRouter()
 
-@router.get("/", response_model=List[UserResponse])
+@router.get("/", response_model=PaginatedResponse[UserResponse])
 def get_users(
     skip: int = 0,
     limit: int = 100,
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
-    users = db.query(User).offset(skip).limit(limit).all()
-    return users
+    query = db.query(User)
+    total = query.count()
+    users = query.offset(skip).limit(limit).all()
+    
+    return PaginatedResponse(
+        total=total,
+        skip=skip,
+        limit=limit,
+        data=users
+    )
 
 @router.get("/{user_id}", response_model=UserResponse)
 def get_user(

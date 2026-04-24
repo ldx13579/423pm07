@@ -52,6 +52,7 @@ class Archive(Base):
     relation = Column(String(20), default="本人")
     address = Column(String(200))
     is_primary = Column(Boolean, default=True)
+    is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

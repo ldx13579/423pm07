@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User, Vaccine
-from app.schemas import VaccineCreate, VaccineResponse, VaccineUpdate
+from app.schemas import VaccineCreate, VaccineResponse, VaccineUpdate, PaginatedResponse
 from app.utils.security import get_current_user, require_admin, require_staff_or_admin
 
 router = APIRouter()
@@ -22,7 +22,7 @@ def create_vaccine(
     
     return new_vaccine
 
-@router.get("/", response_model=List[VaccineResponse])
+@router.get("/", response_model=PaginatedResponse[VaccineResponse])
 def get_vaccines(
     skip: int = 0,
     limit: int = 100,
@@ -35,8 +35,15 @@ def get_vaccines(
     if is_active is not None:
         query = query.filter(Vaccine.is_active == is_active)
     
+    total = query.count()
     vaccines = query.offset(skip).limit(limit).all()
-    return vaccines
+    
+    return PaginatedResponse(
+        total=total,
+        skip=skip,
+        limit=limit,
+        data=vaccines
+    )
 
 @router.get("/{vaccine_id}", response_model=VaccineResponse)
 def get_vaccine(

@@ -57,6 +57,11 @@ async def get_current_user(
     user = db.query(User).filter(User.id == token_data.user_id).first()
     if user is None:
         raise credentials_exception
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="账户已被禁用"
+        )
     return user
 
 def require_role(allowed_roles: list[UserRole]):

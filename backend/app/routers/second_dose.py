@@ -23,6 +23,22 @@ from app.utils.security import get_current_user, require_staff_or_admin, require
 
 router = APIRouter()
 
+def _verify_archive_access(
+    current_user: User,
+    archive: Archive,
+    require_admin: bool = False
+) -> bool:
+    if current_user.role in ['admin', 'staff']:
+        return True
+    
+    if require_admin:
+        return False
+    
+    if archive.creator_id == current_user.id:
+        return True
+    
+    return False
+
 @router.post("/create-from-vaccination", response_model=SecondDoseScheduleResponse)
 def create_second_dose_schedule(
     vaccination_record_id: int,
@@ -80,7 +96,9 @@ def create_second_dose_schedule(
         )
     
     interval_days = vaccine.interval_days
-    recommended_date = date.today() + timedelta(days=interval_days)
+    
+    first_vaccination_date = vaccination_record.vaccinated_at.date()
+    recommended_date = first_vaccination_date + timedelta(days=interval_days)
     
     new_schedule = SecondDoseSchedule(
         first_vaccination_id=vaccination_record_id,
@@ -154,7 +172,7 @@ def get_second_dose_schedule(
     
     if current_user.role not in ['admin', 'staff']:
         archive = db.query(Archive).filter(Archive.id == schedule.archive_id).first()
-        if not archive or archive.creator_id != current_user.id:
+        if not archive or not _verify_archive_access(current_user, archive):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="权限不足"
@@ -169,95 +187,118 @@ def book_second_dose(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    schedule = db.query(SecondDoseSchedule).filter(
-        SecondDoseSchedule.id == schedule_id
-    ).first()
-    
-    if not schedule:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="第二针预约计划不存在"
+    try:
+        schedule = db.query(SecondDoseSchedule).filter(
+            SecondDoseSchedule.id == schedule_id
+        ).first()
+        
+        if not schedule:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="第二针预约计划不存在"
+            )
+        
+        if schedule.status == "completed":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该第二针已完成接种"
+            )
+        
+        if schedule.status == "booked" and schedule.appointment_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该第二针已预约"
+            )
+        
+        archive = db.query(Archive).filter(Archive.id == schedule.archive_id).first()
+        if not archive or not _verify_archive_access(current_user, archive):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="权限不足"
+            )
+        
+        time_slot = db.query(TimeSlot).filter(
+            TimeSlot.id == time_slot_id
+        ).with_for_update().first()
+        
+        if not time_slot:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="时间段不存在"
+            )
+        
+        if not time_slot.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该时间段已关闭预约"
+            )
+        
+        if time_slot.vaccine_id != schedule.vaccine_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该时间段的疫苗与第二针疫苗不匹配"
+            )
+        
+        if time_slot.current_count >= time_slot.max_capacity:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该时间段已满"
+            )
+        
+        existing_appointment = db.query(Appointment).filter(
+            Appointment.archive_id == schedule.archive_id,
+            Appointment.vaccine_id == schedule.vaccine_id,
+            Appointment.status.in_([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED])
+        ).first()
+        
+        if existing_appointment:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该人员已有该疫苗的待处理预约"
+            )
+        
+        from app.utils.qrcode_generator import generate_qr_code
+        qr_code = generate_qr_code(current_user.id, schedule.archive_id)
+        
+        new_appointment = Appointment(
+            user_id=current_user.id,
+            archive_id=schedule.archive_id,
+            vaccine_id=schedule.vaccine_id,
+            point_id=time_slot.point_id,
+            time_slot_id=time_slot.id,
+            appointment_date=time_slot.date,
+            qr_code=qr_code,
+            status=AppointmentStatus.CONFIRMED
         )
-    
-    if schedule.status == "completed":
+        
+        time_slot.current_count += 1
+        time_slot.version += 1
+        
+        db.add(new_appointment)
+        db.flush()
+        
+        schedule.appointment_id = new_appointment.id
+        schedule.status = "booked"
+        
+        db.commit()
+        db.refresh(schedule)
+        
+        return schedule
+        
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该第二针已完成接种"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"预约失败: {str(e)}"
         )
-    
-    if schedule.status == "booked" and schedule.appointment_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该第二针已预约"
-        )
-    
-    archive = db.query(Archive).filter(Archive.id == schedule.archive_id).first()
-    if not archive or archive.creator_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="权限不足"
-        )
-    
-    time_slot = db.query(TimeSlot).filter(TimeSlot.id == time_slot_id).first()
-    if not time_slot:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="时间段不存在"
-        )
-    
-    if time_slot.vaccine_id != schedule.vaccine_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该时间段的疫苗与第二针疫苗不匹配"
-        )
-    
-    if time_slot.current_count >= time_slot.max_capacity:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该时间段已满"
-        )
-    
-    existing_appointment = db.query(Appointment).filter(
-        Appointment.archive_id == schedule.archive_id,
-        Appointment.vaccine_id == schedule.vaccine_id,
-        Appointment.status.in_([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED])
-    ).first()
-    
-    if existing_appointment:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该人员已有该疫苗的待处理预约"
-        )
-    
-    from app.utils.qrcode_generator import generate_qr_code
-    qr_code = generate_qr_code(current_user.id, schedule.archive_id)
-    
-    new_appointment = Appointment(
-        user_id=current_user.id,
-        archive_id=schedule.archive_id,
-        vaccine_id=schedule.vaccine_id,
-        point_id=time_slot.point_id,
-        time_slot_id=time_slot.id,
-        appointment_date=time_slot.date,
-        qr_code=qr_code,
-        status=AppointmentStatus.CONFIRMED
-    )
-    
-    time_slot.current_count += 1
-    db.add(new_appointment)
-    db.flush()
-    
-    schedule.appointment_id = new_appointment.id
-    schedule.status = "booked"
-    
-    db.commit()
-    db.refresh(schedule)
-    
-    return schedule
 
 @router.post("/{schedule_id}/complete", response_model=SecondDoseScheduleResponse)
 def complete_second_dose(
     schedule_id: int,
+    vaccination_record_id: Optional[int] = None,
     current_user: User = Depends(require_staff_or_admin),
     db: Session = Depends(get_db)
 ):
@@ -277,6 +318,29 @@ def complete_second_dose(
             detail="该第二针已完成接种"
         )
     
+    if vaccination_record_id:
+        vaccination_record = db.query(VaccinationRecord).filter(
+            VaccinationRecord.id == vaccination_record_id
+        ).first()
+        
+        if not vaccination_record:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="接种记录不存在"
+            )
+        
+        if vaccination_record.appointment_id != schedule.appointment_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="接种记录与预约不匹配"
+            )
+        
+        schedule.second_vaccination_id = vaccination_record_id
+        schedule.actual_date = vaccination_record.vaccinated_at.date()
+    else:
+        if schedule.appointment:
+            schedule.actual_date = date.today()
+    
     schedule.status = "completed"
     db.commit()
     db.refresh(schedule)
@@ -288,74 +352,36 @@ def check_and_send_reminders(
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
-    today = date.today()
-    seven_days_later = today + timedelta(days=7)
-    three_days_later = today + timedelta(days=3)
-    one_day_later = today + timedelta(days=1)
+    from app.services.notification_service import NotificationService
     
-    reminder_count = 0
+    results = NotificationService.run_all_reminder_tasks(db)
     
-    schedules_7d = db.query(SecondDoseSchedule).filter(
-        SecondDoseSchedule.recommended_date == seven_days_later,
-        SecondDoseSchedule.reminder_sent_7d == False,
-        SecondDoseSchedule.status == "pending"
-    ).all()
-    
-    for schedule in schedules_7d:
-        _send_reminder(schedule, "7天", db)
-        schedule.reminder_sent_7d = True
-        reminder_count += 1
-    
-    schedules_3d = db.query(SecondDoseSchedule).filter(
-        SecondDoseSchedule.recommended_date == three_days_later,
-        SecondDoseSchedule.reminder_sent_3d == False,
-        SecondDoseSchedule.status == "pending"
-    ).all()
-    
-    for schedule in schedules_3d:
-        _send_reminder(schedule, "3天", db)
-        schedule.reminder_sent_3d = True
-        reminder_count += 1
-    
-    schedules_1d = db.query(SecondDoseSchedule).filter(
-        SecondDoseSchedule.recommended_date == one_day_later,
-        SecondDoseSchedule.reminder_sent_1d == False,
-        SecondDoseSchedule.status == "pending"
-    ).all()
-    
-    for schedule in schedules_1d:
-        _send_reminder(schedule, "1天", db)
-        schedule.reminder_sent_1d = True
-        reminder_count += 1
-    
-    db.commit()
-    
-    return {"message": f"已发送 {reminder_count} 条提醒"}
+    return {"message": "提醒检查完成", "results": results}
 
-def _send_reminder(schedule: SecondDoseSchedule, interval: str, db: Session):
-    archive = db.query(Archive).filter(Archive.id == schedule.archive_id).first()
-    vaccine = db.query(Vaccine).filter(Vaccine.id == schedule.vaccine_id).first()
+@router.post("/run-task/{task_name}")
+def run_task_manually(
+    task_name: str,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    from app.services.notification_service import NotificationService
     
-    if archive and vaccine:
-        print(f"{'='*60}")
-        print(f"[第二针预约提醒] 时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-        print(f"提醒类型: 接种前{interval}提醒")
-        print(f"接收人: {archive.real_name}")
-        print(f"联系电话: {archive.phone or '未提供'}")
-        print(f"消息内容:")
-        print(f"""
-尊敬的{archive.real_name}您好：
-
-您的第一针{vaccine.name}已接种完成，距离推荐的第二针接种时间还有{interval}。
-
-【推荐接种日期】
-{schedule.recommended_date.strftime('%Y-%m-%d')}
-
-【注意事项】
-1. 请提前预约第二针接种时间
-2. 携带身份证前往接种点
-3. 如有特殊情况请咨询医生
-
-祝您身体健康！
-""")
-        print(f"{'='*60}\n")
+    valid_tasks = ['daily', 'appointment', 'second_dose', 'observation']
+    if task_name not in valid_tasks:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"无效的任务名称，可选值: {valid_tasks}"
+        )
+    
+    results = {}
+    
+    if task_name == 'daily':
+        results = NotificationService.run_all_reminder_tasks(db)
+    elif task_name == 'appointment':
+        results = NotificationService.check_and_send_appointment_reminders(db)
+    elif task_name == 'second_dose':
+        results = NotificationService.check_and_send_second_dose_reminders(db)
+    elif task_name == 'observation':
+        results = NotificationService.check_and_send_observation_reminders(db)
+    
+    return {"message": f"任务 {task_name} 执行完成", "results": results}

@@ -116,6 +116,7 @@ class TimeSlot(Base):
     max_capacity = Column(Integer, default=10, nullable=False)
     current_count = Column(Integer, default=0, nullable=False)
     is_active = Column(Boolean, default=True)
+    version = Column(Integer, default=1)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

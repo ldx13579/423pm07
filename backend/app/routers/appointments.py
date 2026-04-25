@@ -36,96 +36,111 @@ def create_appointment(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if not current_user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="您的账户已被禁用"
+    try:
+        if not current_user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="您的账户已被禁用"
+            )
+        
+        archive = db.query(Archive).filter(Archive.id == appointment_data.archive_id).first()
+        if not archive:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="接种档案不存在"
+            )
+        
+        if not archive.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该接种档案已被禁用"
+            )
+        
+        if archive.creator_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="权限不足"
+            )
+        
+        time_slot = db.query(TimeSlot).filter(
+            TimeSlot.id == appointment_data.time_slot_id
+        ).with_for_update().first()
+        
+        if not time_slot:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="时间段不存在"
+            )
+        
+        if not time_slot.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该时间段已关闭预约"
+            )
+        
+        if time_slot.vaccine_id != appointment_data.vaccine_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="疫苗ID不匹配"
+            )
+        
+        if time_slot.point_id != appointment_data.point_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="接种点ID不匹配"
+            )
+        
+        if time_slot.current_count >= time_slot.max_capacity:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该时间段已满"
+            )
+        
+        vaccine = db.query(Vaccine).filter(Vaccine.id == appointment_data.vaccine_id).first()
+        if vaccine.total_stock - vaccine.used_stock <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该疫苗库存不足"
+            )
+        
+        existing_appointment = db.query(Appointment).filter(
+            Appointment.archive_id == appointment_data.archive_id,
+            Appointment.vaccine_id == appointment_data.vaccine_id,
+            Appointment.status.in_([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED])
+        ).first()
+        if existing_appointment:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该人员已有该疫苗的待处理预约"
+            )
+        
+        qr_code = generate_qr_code(current_user.id, appointment_data.archive_id)
+        
+        new_appointment = Appointment(
+            user_id=current_user.id,
+            qr_code=qr_code,
+            appointment_date=time_slot.date,
+            **appointment_data.model_dump()
         )
-    
-    archive = db.query(Archive).filter(Archive.id == appointment_data.archive_id).first()
-    if not archive:
+        
+        time_slot.current_count += 1
+        time_slot.version += 1
+        
+        db.add(new_appointment)
+        db.commit()
+        db.refresh(new_appointment)
+        
+        return new_appointment
+        
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="接种档案不存在"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"预约失败: {str(e)}"
         )
-    
-    if not archive.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该接种档案已被禁用"
-        )
-    
-    if archive.creator_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="权限不足"
-        )
-    
-    time_slot = db.query(TimeSlot).filter(TimeSlot.id == appointment_data.time_slot_id).first()
-    if not time_slot:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="时间段不存在"
-        )
-    
-    if not time_slot.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该时间段已关闭预约"
-        )
-    
-    if time_slot.vaccine_id != appointment_data.vaccine_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="疫苗ID不匹配"
-        )
-    
-    if time_slot.point_id != appointment_data.point_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="接种点ID不匹配"
-        )
-    
-    if time_slot.current_count >= time_slot.max_capacity:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该时间段已满"
-        )
-    
-    vaccine = db.query(Vaccine).filter(Vaccine.id == appointment_data.vaccine_id).first()
-    if vaccine.total_stock - vaccine.used_stock <= 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该疫苗库存不足"
-        )
-    
-    existing_appointment = db.query(Appointment).filter(
-        Appointment.archive_id == appointment_data.archive_id,
-        Appointment.vaccine_id == appointment_data.vaccine_id,
-        Appointment.status.in_([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED])
-    ).first()
-    if existing_appointment:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="该人员已有该疫苗的待处理预约"
-        )
-    
-    qr_code = generate_qr_code(current_user.id, appointment_data.archive_id)
-    
-    new_appointment = Appointment(
-        user_id=current_user.id,
-        qr_code=qr_code,
-        appointment_date=time_slot.date,
-        **appointment_data.model_dump()
-    )
-    
-    time_slot.current_count += 1
-    
-    db.add(new_appointment)
-    db.commit()
-    db.refresh(new_appointment)
-    
-    return new_appointment
 
 @router.get("/", response_model=List[AppointmentDetailResponse])
 def get_user_appointments(

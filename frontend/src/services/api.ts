@@ -17,7 +17,14 @@ import {
   CreateVaccinationRecordRequest,
   AppointmentStatistics,
   PointStatistics,
-  VaccineStatistics
+  VaccineStatistics,
+  Questionnaire,
+  QuestionnaireResponse,
+  CreateQuestionnaireRequest,
+  SubmitQuestionnaireRequest,
+  ObservationRecord,
+  SecondDoseSchedule,
+  ImportResult
 } from '../types';
 
 const API_BASE_URL = 'http://localhost:8000/api';
@@ -160,6 +167,99 @@ export const adminAPI = {
   
   getTodayStats: (): Promise<Record<string, any>> =>
     api.get('/admin/today-stats').then(res => res.data),
+};
+
+export const questionnaireAPI = {
+  createQuestionnaire: (data: CreateQuestionnaireRequest): Promise<Questionnaire> =>
+    api.post('/questionnaires/', data).then(res => res.data),
+  
+  getQuestionnaires: (params?: {
+    skip?: number;
+    limit?: number;
+    vaccine_id?: number;
+    status?: string;
+  }): Promise<{ total: number; skip: number; limit: number; data: Questionnaire[] }> =>
+    api.get('/questionnaires/', { params }).then(res => res.data),
+  
+  getQuestionnaire: (questionnaireId: number): Promise<Questionnaire> =>
+    api.get(`/questionnaires/${questionnaireId}`).then(res => res.data),
+  
+  getActiveQuestionnaire: (vaccineId: number): Promise<Questionnaire> =>
+    api.get(`/questionnaires/vaccine/${vaccineId}/active`).then(res => res.data),
+  
+  submitQuestionnaire: (data: SubmitQuestionnaireRequest): Promise<QuestionnaireResponse> =>
+    api.post('/questionnaires/submit', data).then(res => res.data),
+  
+  getQuestionnaireResponse: (responseId: number): Promise<QuestionnaireResponse> =>
+    api.get(`/questionnaires/response/${responseId}`).then(res => res.data),
+  
+  getLatestResponse: (archiveId: number, vaccineId?: number): Promise<QuestionnaireResponse> =>
+    api.get(`/questionnaires/archive/${archiveId}/latest`, {
+      params: vaccineId ? { vaccine_id: vaccineId } : {}
+    }).then(res => res.data),
+};
+
+export const observationAPI = {
+  startObservation: (data: { vaccination_record_id: number; duration_minutes?: number }): Promise<ObservationRecord> =>
+    api.post('/observations/start', data).then(res => res.data),
+  
+  getObservation: (observationId: number): Promise<ObservationRecord> =>
+    api.get(`/observations/${observationId}`).then(res => res.data),
+  
+  getObservationByVaccination: (vaccinationRecordId: number): Promise<ObservationRecord> =>
+    api.get(`/observations/vaccination/${vaccinationRecordId}`).then(res => res.data),
+  
+  completeObservation: (observationId: number, notes?: string): Promise<ObservationRecord> =>
+    api.post(`/observations/${observationId}/complete`, null, {
+      params: notes ? { notes } : {}
+    }).then(res => res.data),
+  
+  sendReminder: (observationId: number): Promise<ObservationRecord> =>
+    api.post(`/observations/${observationId}/remind`).then(res => res.data),
+};
+
+export const secondDoseAPI = {
+  createFromVaccination: (vaccinationRecordId: number): Promise<SecondDoseSchedule> =>
+    api.post('/second-doses/create-from-vaccination', null, {
+      params: { vaccination_record_id: vaccinationRecordId }
+    }).then(res => res.data),
+  
+  getSchedules: (params?: {
+    skip?: number;
+    limit?: number;
+    status?: string;
+  }): Promise<{ total: number; skip: number; limit: number; data: SecondDoseSchedule[] }> =>
+    api.get('/second-doses/', { params }).then(res => res.data),
+  
+  getMySchedules: (status?: string): Promise<SecondDoseSchedule[]> =>
+    api.get('/second-doses/my', { params: status ? { status } : {} }).then(res => res.data),
+  
+  getSchedule: (scheduleId: number): Promise<SecondDoseSchedule> =>
+    api.get(`/second-doses/${scheduleId}`).then(res => res.data),
+  
+  bookSecondDose: (scheduleId: number, timeSlotId: number): Promise<SecondDoseSchedule> =>
+    api.post(`/second-doses/${scheduleId}/book`, null, {
+      params: { time_slot_id: timeSlotId }
+    }).then(res => res.data),
+  
+  completeSecondDose: (scheduleId: number): Promise<SecondDoseSchedule> =>
+    api.post(`/second-doses/${scheduleId}/complete`).then(res => res.data),
+  
+  checkReminders: (): Promise<{ message: string }> =>
+    api.post('/second-doses/check-reminders').then(res => res.data),
+};
+
+export const importAPI = {
+  importExcel: (file: File): Promise<ImportResult> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/import/import-excel', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }).then(res => res.data);
+  },
+  
+  getTemplate: (): Promise<any> =>
+    api.post('/import/import-template').then(res => res.data),
 };
 
 export default api;

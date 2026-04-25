@@ -258,6 +258,8 @@ def complete_vaccination(
     current_user: User = Depends(require_staff_or_admin),
     db: Session = Depends(get_db)
 ):
+    from app.models import ObservationRecord, SecondDoseSchedule
+    
     appointment = db.query(Appointment).filter(Appointment.id == record_data.appointment_id).first()
     if not appointment:
         raise HTTPException(
@@ -300,7 +302,6 @@ def complete_vaccination(
         )
     
     vaccine.used_stock += 1
-    
     appointment.status = AppointmentStatus.COMPLETED
     
     new_record = VaccinationRecord(
@@ -313,6 +314,37 @@ def complete_vaccination(
     )
     
     db.add(new_record)
+    db.flush()
+    
+    start_time = datetime.now()
+    observation = ObservationRecord(
+        vaccination_record_id=new_record.id,
+        start_time=start_time,
+        duration_minutes=30,
+        is_completed=False,
+        reminder_sent=False
+    )
+    db.add(observation)
+    
+    if vaccine.dose_count > 1:
+        existing_schedule = db.query(SecondDoseSchedule).filter(
+            SecondDoseSchedule.first_vaccination_id == new_record.id
+        ).first()
+        
+        if not existing_schedule:
+            interval_days = vaccine.interval_days
+            recommended_date = date.today() + timedelta(days=interval_days)
+            
+            new_schedule = SecondDoseSchedule(
+                first_vaccination_id=new_record.id,
+                archive_id=appointment.archive_id,
+                vaccine_id=vaccine.id,
+                recommended_date=recommended_date,
+                interval_days=interval_days,
+                status="pending"
+            )
+            db.add(new_schedule)
+    
     db.commit()
     db.refresh(new_record)
     

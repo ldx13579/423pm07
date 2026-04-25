@@ -8,7 +8,16 @@ from app.models.models import (
     VaccinationRecord,
     UserRole,
     Gender,
-    AppointmentStatus
+    AppointmentStatus,
+    QuestionnaireStatus,
+    QuestionType,
+    RiskLevel,
+    Questionnaire,
+    Question,
+    QuestionnaireResponse,
+    QuestionAnswer,
+    ObservationRecord,
+    SecondDoseSchedule
 )
 
 __all__ = [
@@ -21,5 +30,14 @@ __all__ = [
     "VaccinationRecord",
     "UserRole",
     "Gender",
-    "AppointmentStatus"
+    "AppointmentStatus",
+    "QuestionnaireStatus",
+    "QuestionType",
+    "RiskLevel",
+    "Questionnaire",
+    "Question",
+    "QuestionnaireResponse",
+    "QuestionAnswer",
+    "ObservationRecord",
+    "SecondDoseSchedule"
 ]

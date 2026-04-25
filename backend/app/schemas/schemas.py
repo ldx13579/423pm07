@@ -245,7 +245,8 @@ class VaccineStatistics(BaseModel):
     used_stock: int = 0
     remaining_stock: int = 0
 
-from typing import Generic, TypeVar
+from typing import Generic, TypeVar, Optional, List
+from app.models import QuestionnaireStatus, QuestionType, RiskLevel
 
 T = TypeVar('T')
 
@@ -254,6 +255,157 @@ class PaginatedResponse(BaseModel, Generic[T]):
     skip: int
     limit: int
     data: List[T]
+
+    class Config:
+        from_attributes = True
+
+class QuestionBase(BaseModel):
+    question_text: str
+    question_type: QuestionType = QuestionType.SINGLE_CHOICE
+    options: Optional[List[str]] = None
+    is_contraindication: bool = False
+    risk_level: RiskLevel = RiskLevel.LOW
+    contraindication_note: Optional[str] = None
+    order: int = 0
+    is_required: bool = True
+
+class QuestionCreate(QuestionBase):
+    pass
+
+class QuestionUpdate(BaseModel):
+    question_text: Optional[str] = None
+    question_type: Optional[QuestionType] = None
+    options: Optional[List[str]] = None
+    is_contraindication: Optional[bool] = None
+    risk_level: Optional[RiskLevel] = None
+    contraindication_note: Optional[str] = None
+    order: Optional[int] = None
+    is_required: Optional[bool] = None
+
+class QuestionResponse(QuestionBase):
+    id: int
+    questionnaire_id: int
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class QuestionnaireBase(BaseModel):
+    name: str
+    description: Optional[str] = None
+    vaccine_id: Optional[int] = None
+    status: QuestionnaireStatus = QuestionnaireStatus.ACTIVE
+    version: int = 1
+
+class QuestionnaireCreate(QuestionnaireBase):
+    questions: List[QuestionCreate] = []
+
+class QuestionnaireUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    vaccine_id: Optional[int] = None
+    status: Optional[QuestionnaireStatus] = None
+    version: Optional[int] = None
+
+class QuestionnaireResponse(QuestionnaireBase):
+    id: int
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    questions: List[QuestionResponse] = []
+
+    class Config:
+        from_attributes = True
+
+class QuestionAnswerBase(BaseModel):
+    question_id: int
+    answer_text: str
+
+class QuestionAnswerCreate(QuestionAnswerBase):
+    pass
+
+class QuestionAnswerResponse(QuestionAnswerBase):
+    id: int
+    response_id: int
+    is_contraindication: bool = False
+    risk_level: RiskLevel = RiskLevel.LOW
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class QuestionnaireResponseBase(BaseModel):
+    questionnaire_id: int
+    archive_id: int
+    appointment_id: Optional[int] = None
+
+class QuestionnaireResponseCreate(QuestionnaireResponseBase):
+    answers: List[QuestionAnswerCreate]
+
+class QuestionnaireResponseResponse(QuestionnaireResponseBase):
+    id: int
+    user_id: int
+    overall_risk: RiskLevel = RiskLevel.LOW
+    is_eligible: bool = True
+    recommendation: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    answers: List[QuestionAnswerResponse] = []
+
+    class Config:
+        from_attributes = True
+
+class ObservationRecordBase(BaseModel):
+    vaccination_record_id: int
+    duration_minutes: int = 30
+
+class ObservationRecordResponse(BaseModel):
+    id: int
+    vaccination_record_id: int
+    start_time: datetime
+    end_time: Optional[datetime] = None
+    duration_minutes: int = 30
+    is_completed: bool = False
+    reminder_sent: bool = False
+    notes: Optional[str] = None
+    remaining_seconds: int = 0
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class SecondDoseScheduleBase(BaseModel):
+    first_vaccination_id: int
+    archive_id: int
+    vaccine_id: int
+    recommended_date: date
+    interval_days: int = 21
+
+class SecondDoseScheduleResponse(BaseModel):
+    id: int
+    first_vaccination_id: int
+    archive_id: int
+    vaccine_id: int
+    recommended_date: date
+    interval_days: int = 21
+    status: str = "pending"
+    appointment_id: Optional[int] = None
+    reminder_sent_7d: bool = False
+    reminder_sent_3d: bool = False
+    reminder_sent_1d: bool = False
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class ImportResult(BaseModel):
+    total: int
+    success: int
+    failed: int
+    errors: List[str] = []
+    imported_ids: List[int] = []
 
     class Config:
         from_attributes = True

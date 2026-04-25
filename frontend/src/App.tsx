@@ -16,6 +16,11 @@ import AppointmentPage from './pages/Appointment';
 import MyAppointmentsPage from './pages/MyAppointments';
 import AdminDashboard from './pages/admin/Dashboard';
 import StaffVerifyPage from './pages/staff/Verify';
+import QuestionnairePage from './pages/Questionnaire';
+import ObservationPage from './pages/staff/Observation';
+import SecondDosePage from './pages/SecondDose';
+import ImportPage from './pages/admin/Import';
+import QuestionnaireManagementPage from './pages/admin/QuestionnaireManagement';
 
 const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
@@ -108,6 +113,26 @@ const App: React.FC = () => {
               )
             } />
             
+            <Route path="/questionnaire" element={
+              user ? (
+                <MainLayout user={user} onLogout={handleLogout}>
+                  <QuestionnairePage />
+                </MainLayout>
+              ) : (
+                <Navigate to="/login" replace />
+              )
+            } />
+            
+            <Route path="/second-doses" element={
+              user ? (
+                <MainLayout user={user} onLogout={handleLogout}>
+                  <SecondDosePage isAdmin={user.role === 'admin' || user.role === 'staff'} />
+                </MainLayout>
+              ) : (
+                <Navigate to="/login" replace />
+              )
+            } />
+            
             <Route path="/admin" element={
               user && (user.role === 'admin' || user.role === 'staff') ? (
                 <MainLayout user={user} onLogout={handleLogout}>
@@ -122,6 +147,36 @@ const App: React.FC = () => {
               user && (user.role === 'admin' || user.role === 'staff') ? (
                 <MainLayout user={user} onLogout={handleLogout}>
                   <StaffVerifyPage />
+                </MainLayout>
+              ) : (
+                <Navigate to="/" replace />
+              )
+            } />
+            
+            <Route path="/staff/observation" element={
+              user && (user.role === 'admin' || user.role === 'staff') ? (
+                <MainLayout user={user} onLogout={handleLogout}>
+                  <ObservationPage />
+                </MainLayout>
+              ) : (
+                <Navigate to="/" replace />
+              )
+            } />
+            
+            <Route path="/admin/import" element={
+              user && user.role === 'admin' ? (
+                <MainLayout user={user} onLogout={handleLogout}>
+                  <ImportPage />
+                </MainLayout>
+              ) : (
+                <Navigate to="/" replace />
+              )
+            } />
+            
+            <Route path="/admin/questionnaires" element={
+              user && user.role === 'admin' ? (
+                <MainLayout user={user} onLogout={handleLogout}>
+                  <QuestionnaireManagementPage />
                 </MainLayout>
               ) : (
                 <Navigate to="/" replace />

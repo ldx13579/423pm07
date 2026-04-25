@@ -34,7 +34,26 @@ from app.schemas.schemas import (
     AppointmentStatistics,
     PointStatistics,
     VaccineStatistics,
-    PaginatedResponse
+    PaginatedResponse,
+    QuestionBase,
+    QuestionCreate,
+    QuestionUpdate,
+    QuestionResponse,
+    QuestionnaireBase,
+    QuestionnaireCreate,
+    QuestionnaireUpdate,
+    QuestionnaireResponse,
+    QuestionAnswerBase,
+    QuestionAnswerCreate,
+    QuestionAnswerResponse,
+    QuestionnaireResponseBase,
+    QuestionnaireResponseCreate,
+    QuestionnaireResponseResponse,
+    ObservationRecordBase,
+    ObservationRecordResponse,
+    SecondDoseScheduleBase,
+    SecondDoseScheduleResponse,
+    ImportResult
 )
 
 __all__ = [
@@ -73,5 +92,24 @@ __all__ = [
     "AppointmentStatistics",
     "PointStatistics",
     "VaccineStatistics",
-    "PaginatedResponse"
+    "PaginatedResponse",
+    "QuestionBase",
+    "QuestionCreate",
+    "QuestionUpdate",
+    "QuestionResponse",
+    "QuestionnaireBase",
+    "QuestionnaireCreate",
+    "QuestionnaireUpdate",
+    "QuestionnaireResponse",
+    "QuestionAnswerBase",
+    "QuestionAnswerCreate",
+    "QuestionAnswerResponse",
+    "QuestionnaireResponseBase",
+    "QuestionnaireResponseCreate",
+    "QuestionnaireResponseResponse",
+    "ObservationRecordBase",
+    "ObservationRecordResponse",
+    "SecondDoseScheduleBase",
+    "SecondDoseScheduleResponse",
+    "ImportResult"
 ]
